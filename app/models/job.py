@@ -3,6 +3,7 @@ from uuid import uuid4
 
 from sqlalchemy import DateTime, String, Boolean
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import relationship
 
 from app.database.db import Base
 
@@ -45,3 +46,9 @@ class Job(Base):
         DateTime,
         nullable=True
     )
+
+    findings = relationship(
+    "Finding",
+    back_populates="job",
+    cascade="all, delete-orphan"
+)
