@@ -62,10 +62,10 @@
 ## Submission Preparation
 
 - [x] Final repository cleanup
-- [ ] README.md
-- [ ] SUBMISSION.md
-- [ ] Final Git commit
-- [ ] Push to GitHub
-- [ ] Tunnel deployment
-- [ ] External accessibility test
-- [ ] Final evaluator-style contract test
+- [x] README.md
+- [x] SUBMISSION.md
+- [x] Final Git commit
+- [x] Push to GitHub
+- [x] Tunnel deployment
+- [x] External accessibility test
+- [x] Final evaluator-style contract test
