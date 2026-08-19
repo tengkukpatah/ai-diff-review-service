@@ -1,4 +1,4 @@
-# Xsolla AI Diff Review Service — Submission
+# AI Diff Review Service — Submission
 
 ## Architecture
 
