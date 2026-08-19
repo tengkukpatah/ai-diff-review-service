@@ -26,6 +26,10 @@ class Job(Base):
         default="mock",
     )
 
+    diff: Mapped[str] = mapped_column(
+        String,
+    )
+
     diff_hash: Mapped[str] = mapped_column(
         String,
         index=True,

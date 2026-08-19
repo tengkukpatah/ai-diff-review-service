@@ -23,3 +23,12 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+def init_db():
+    # Import models so SQLAlchemy registers their tables
+    from app.models.job import Job
+    from app.models.finding import Finding
+    from app.models.event import Event
+
+    Base.metadata.create_all(bind=engine)

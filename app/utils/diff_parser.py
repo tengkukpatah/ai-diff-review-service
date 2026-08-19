@@ -1,10 +1,16 @@
 from unidiff import PatchSet
 from unidiff.errors import UnidiffParseError
+from dataclasses import dataclass
 
 
 class InvalidDiffError(ValueError):
     pass
 
+@dataclass
+class AddedLine:
+    path: str
+    line: int
+    content: str
 
 def parse_diff(diff: str) -> PatchSet:
     if not diff.strip():
@@ -24,3 +30,20 @@ def parse_diff(diff: str) -> PatchSet:
         )
 
     return patch
+
+def get_added_lines(patch: PatchSet) -> list[AddedLine]:
+    added_lines = []
+
+    for file in patch:
+        for hunk in file:
+            for line in hunk:
+                if line.is_added:
+                    added_lines.append(
+                        AddedLine(
+                            path=file.path,
+                            line=line.target_line_no,
+                            content=line.value.rstrip("\n"),
+                        )
+                    )
+
+    return added_lines
