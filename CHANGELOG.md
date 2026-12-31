@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added a non-root Docker image for the API, Compose with persistent SQLite storage, and a smoke test for authentication and stored reviews.
+- Added GitHub Actions checks for Python on Windows and Linux, Ruff, coverage reports and Docker Compose.
+
 - Added DiffGuard for local reviews of staged changes, unstaged edits, branch comparisons and individual files.
 - Added optional project settings, severity thresholds, terminal progress and JSON or Markdown reports. The CLI uses built-in rules by default and can call local Ollama directly.
 
