@@ -4,8 +4,8 @@ from app.models.idempotency import Idempotency
 from app.models.job import Job
 
 __all__ = [
-    "Job",
-    "Finding",
     "Event",
+    "Finding",
     "Idempotency",
+    "Job",
 ]

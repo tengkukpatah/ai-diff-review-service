@@ -6,7 +6,7 @@ Check a Git diff with built-in rules or a local language model. Use **DiffGuard*
 
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB) ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688) ![Ollama](https://img.shields.io/badge/Local_inference-Ollama-24292f)
 
-[CLI guide](docs/CLI.md) · [API reference](docs/API.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
+[CLI guide](docs/CLI.md) · [Docker](docs/DOCKER.md) · [CI checks](docs/CI.md) · [API reference](docs/API.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
 ## Try the CLI
 
@@ -51,6 +51,18 @@ The built-in rules flag the added line. This is one object from the response's `
 ```
 
 If the model quotes the same code but points to line 1, the service drops that finding. Line 1 is unchanged context.
+
+## Run the API with Docker
+
+With Docker Desktop running, open PowerShell at the repository root. The default review mode uses built-in rules.
+
+```powershell
+$env:API_TOKEN = [guid]::NewGuid().ToString("N")
+docker compose up --build --wait
+Invoke-RestMethod http://127.0.0.1:8000/health
+```
+
+Open [the API docs](http://127.0.0.1:8000/docs) or run `python scripts/smoke_api.py` in the same terminal. Run `docker compose down` to stop the service and keep the review history. See the [Docker guide](docs/DOCKER.md) for Bash, Ollama and data persistence.
 
 ## Run locally
 
@@ -132,7 +144,7 @@ The Ollama path checks field types and exact source references. It also rejects 
 
 ## Tests
 
-Install `requirements.txt` for the full test suite. The test suite creates a temporary SQLite database and uses simulated model responses. Run `.venv/bin/python -m pytest -q` on Linux or macOS, or use PowerShell.
+The [CI checks](docs/CI.md) cover the CLI, API and Docker image. Install `requirements.txt` for the full test suite. The test suite creates a temporary SQLite database and uses simulated model responses. Run `.venv/bin/python -m pytest -q` on Linux or macOS, or use PowerShell.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q

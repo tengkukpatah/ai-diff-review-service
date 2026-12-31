@@ -1,0 +1,7 @@
+# Only the API and its dependency list belong in the build context.
+**
+!Dockerfile
+!requirements-api.txt
+!app/
+app/**
+!app/**/*.py

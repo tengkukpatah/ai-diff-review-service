@@ -6,7 +6,7 @@ For CLI development, install the checkout with `python -m pip install -e .` in y
 
 ## Verify a change
 
-Run the [test suite](README.md#tests) in a separate terminal. The suite overrides the token and database settings and uses a temporary SQLite database.
+Use the [CI commands](docs/CI.md#reproduce-the-checks-locally) to check lint and coverage. Run the [test suite](README.md#tests) in a separate terminal. The suite overrides the token and database settings and uses a temporary SQLite database.
 
 Mock Ollama HTTP responses in automated tests so contributors can run them offline. For changes to model behavior, also describe any manual checks, model tag and observed limitations.
 

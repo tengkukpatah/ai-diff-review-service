@@ -4,7 +4,6 @@ These are proposed milestones. Each has a check for completion.
 
 | Milestone | Completion check |
 | --- | --- |
-| Containers and CI | A clean checkout runs with Docker and the test suite runs on pull requests. |
 | Evaluation data | A labelled set includes clean and problematic changes with independently checked labels. |
 | Model comparison | A reproducible report compares precision, recall and latency across local models. |
 | Pull request integration | A test repository can receive a review without manually submitting a diff. |
