@@ -1,10 +1,14 @@
 import json
 import re
+from typing import Literal
+from urllib.parse import urlsplit
 
 import httpx
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.core.config import settings
-from app.providers.mock import MockFinding
+from app.providers.mock import EVAL, MockFinding
+from app.providers.syntax import inspect_lines
 
 
 class LLMProviderError(Exception):
@@ -56,368 +60,90 @@ Rules:
 """
 
 
-def _normalise_line(content: str) -> str:
-    """
-    Normalise only the line ending representation.
-
-    The actual evidence is still required to match the supplied
-    added-line content exactly after removing line-ending differences.
-    """
-    return content.rstrip("\r\n")
-
-
-def _build_added_line_index(added_lines):
-    """
-    Build an authoritative index of the lines that actually exist
-    in the diff.
-
-    The LLM is never allowed to introduce a path/line/evidence
-    combination that is not present here.
-    """
-    index = {}
-
-    for line in added_lines:
-        key = (
-            line.path,
-            int(line.line),
-        )
-
-        # A unified diff should not contain two different added
-        # contents for the same path + line combination.
-        index[key] = _normalise_line(line.content)
-
-    return index
+class ModelFinding(BaseModel):
+    model_config = ConfigDict(strict=True)
+    rule_id: str = Field(alias="ruleId", min_length=1, max_length=100)
+    path: str
+    line: int = Field(gt=0)
+    severity: Literal["critical", "high", "medium", "low"]
+    category: Literal["security", "correctness", "performance", "style"]
+    title: str = Field(min_length=1, max_length=500)
+    evidence: str
 
 
-def _validate_finding(
-    item,
-    added_line_index,
-) -> MockFinding | None:
-    """
-    Convert and validate one LLM finding.
-
-    Invalid/hallucinated findings are rejected instead of being
-    persisted into the database.
-    """
-
-    if not isinstance(item, dict):
-        return None
-
-    required_fields = (
-        "ruleId",
-        "path",
-        "line",
-        "severity",
-        "category",
-        "title",
-        "evidence",
-    )
-
-    if not all(field in item for field in required_fields):
-        return None
-
+def _validate_finding(item, index) -> MockFinding | None:
     try:
-        rule_id = str(item["ruleId"])
-        path = str(item["path"])
-        line = int(item["line"])
-        severity = str(item["severity"])
-        category = str(item["category"])
-        title = str(item["title"])
-        evidence = str(item["evidence"])
-    except (
-        TypeError,
-        ValueError,
-    ):
+        candidate = ModelFinding.model_validate(item)
+    except ValidationError:
+        return None
+    match = index.get((candidate.path, candidate.line))
+    if not match or not candidate.rule_id.strip() or not candidate.title.strip():
+        return None
+    original, source = match
+    if candidate.evidence.rstrip("\r\n") != original.content:
         return None
 
-    # -------------------------------------------------------------
-    # Validate the enum fields required by the contract.
-    # -------------------------------------------------------------
-
-    allowed_severities = {
-        "critical",
-        "high",
-        "medium",
-        "low",
-    }
-
-    allowed_categories = {
-        "security",
-        "correctness",
-        "performance",
-        "style",
-    }
-
-    if severity not in allowed_severities:
+    # A rule ID belongs to the model. It cannot establish what the finding means.
+    # Reject a few directly contradictory claims. Other diagnoses need human review.
+    title = candidate.title.lower()
+    if re.search(r"\beval\b", title) and not EVAL.search(source.code):
         return None
-
-    if category not in allowed_categories:
-        return None
-
-    # -------------------------------------------------------------
-    # The path + line must actually exist in the submitted diff.
-    # -------------------------------------------------------------
-
-    key = (path, line)
-
-    if key not in added_line_index:
-        return None
-
-    actual_evidence = added_line_index[key]
-
-    # -------------------------------------------------------------
-    # Evidence must be the exact added line.
-    # -------------------------------------------------------------
-
-    if _normalise_line(evidence) != actual_evidence:
-        return None
-
-    if not rule_id:
-        return None
-
-    if not title:
+    if re.search(
+        r"\b(?:division|divide|dividing)[ -]by[ -](?:zero|0)\b", title
+    ) and not re.search(r"[/%]", source.code):
         return None
 
     return MockFinding(
-        rule_id=rule_id,
-        path=path,
-        line=line,
-        severity=severity,
-        category=category,
-        title=title,
-        evidence=actual_evidence,
+        candidate.rule_id,
+        original.path,
+        original.line,
+        candidate.severity,
+        candidate.category,
+        candidate.title,
+        original.content,
     )
 
-
-def _deduplicate_findings(
-    findings: list[MockFinding],
-) -> list[MockFinding]:
-    """
-    Deduplicate findings using the deterministic finding ID.
-    """
-
-    unique_findings: dict[str, MockFinding] = {}
-
-    for finding in findings:
-        unique_findings[finding.id] = finding
-
-    return list(unique_findings.values())
-
-def _normalise_llm_finding(
-    finding: MockFinding,
-) -> MockFinding | None:
-    """
-    Normalize and validate obvious LLM findings.
-
-    The LLM may use different rule IDs for the same issue.
-    For known, directly verifiable patterns, normalize the
-    rule ID and reject findings whose evidence does not contain
-    the claimed issue.
-    """
-
-    evidence = finding.evidence
-
-    # -------------------------------------------------------------
-    # eval()
-    #
-    # The finding must point to the actual line containing eval(.
-    # -------------------------------------------------------------
-
-    if (
-        finding.category == "security"
-        and (
-            "eval(" in evidence
-            or finding.rule_id.upper() in {
-                "LLM-001",
-                "LLM-002",
-            }
-        )
-    ):
-        if "eval(" not in evidence:
-            return None
-
-        return MockFinding(
-            rule_id="LLM-001",
-            path=finding.path,
-            line=finding.line,
-            severity="critical",
-            category="security",
-            title="eval usage",
-            evidence=evidence,
-        )
-
-    return finding
-
-
-def _filter_semantically_invalid_findings(
-    findings: list[MockFinding],
-) -> list[MockFinding]:
-    """
-    Apply deterministic semantic validation after the LLM response.
-    """
-
-    valid_findings: list[MockFinding] = []
-
-    for finding in findings:
-        normalized = _normalise_llm_finding(
-            finding
-        )
-
-        if normalized is not None:
-            valid_findings.append(normalized)
-
-    return valid_findings
 
 def review(added_lines) -> list[MockFinding]:
     if not added_lines:
         return []
-
-    # -------------------------------------------------------------
-    # Build the authoritative representation of the diff.
-    #
-    # The model receives this information and the same information
-    # is later used to validate its response.
-    # -------------------------------------------------------------
-
-    added_line_index = _build_added_line_index(
-        added_lines
-    )
-
-    lines = []
-
-    for line in added_lines:
-        lines.append(
-            {
-                "path": line.path,
-                "line": line.line,
-                "content": line.content,
-            }
-        )
-
-    user_prompt = (
-        "Review these added lines.\n\n"
-        "IMPORTANT: You may only report findings for the "
-        "exact path, line number, and content supplied below.\n\n"
-        + json.dumps(
-            lines,
-            ensure_ascii=False,
-            indent=2,
-        )
-    )
-
+    index = {
+        (line.path, line.line): (line, source)
+        for line, source in zip(added_lines, inspect_lines(added_lines), strict=True)
+    }
+    lines = [
+        {"path": line.path, "line": line.line, "content": line.content}
+        for line in added_lines
+    ]
     payload = {
         "model": settings.OLLAMA_MODEL,
         "messages": [
-            {
-                "role": "system",
-                "content": SYSTEM_PROMPT,
-            },
-            {
-                "role": "user",
-                "content": user_prompt,
-            },
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": json.dumps(lines, ensure_ascii=False)},
         ],
         "stream": False,
         "format": "json",
     }
-
-    # -------------------------------------------------------------
-    # Call Ollama.
-    # -------------------------------------------------------------
-
     try:
         response = httpx.post(
-            f"{settings.OLLAMA_BASE_URL}/api/chat",
+            f"{settings.OLLAMA_BASE_URL.rstrip('/')}/api/chat",
             json=payload,
             timeout=settings.OLLAMA_TIMEOUT_SECONDS,
+            # Keep local model calls independent of environment proxy settings.
+            trust_env=urlsplit(settings.OLLAMA_BASE_URL).hostname
+            not in {"127.0.0.1", "localhost", "::1"},
         )
-
         response.raise_for_status()
+        result = json.loads(response.json()["message"]["content"])
+        items = result["findings"]
+        if not isinstance(items, list):
+            raise TypeError("Expected a findings list")
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, ImportError) as exc:
+        raise LLMProviderError("Unable to obtain a valid Ollama review.") from exc
 
-    except httpx.HTTPError as exc:
-        raise LLMProviderError(
-            f"LLM provider request failed: {exc}"
-        ) from exc
-
-    # -------------------------------------------------------------
-    # Parse model response.
-    # -------------------------------------------------------------
-
-    try:
-        response_data = response.json()
-
-        content = response_data["message"]["content"]
-
-        result = json.loads(content)
-
-    except (
-        ValueError,
-        KeyError,
-        TypeError,
-    ) as exc:
-        raise LLMProviderError(
-            "LLM provider returned invalid JSON."
-        ) from exc
-
-    if not isinstance(result, dict):
-        raise LLMProviderError(
-            "LLM provider returned an invalid response object."
-        )
-
-    raw_findings = result.get("findings")
-
-    if not isinstance(raw_findings, list):
-        raise LLMProviderError(
-            "LLM provider response is missing a valid findings list."
-        )
-
-    # -------------------------------------------------------------
-    # Validate every model-generated finding.
-    #
-    # Invalid findings are ignored rather than persisted.
-    # This protects the service from hallucinated line numbers,
-    # paths, or evidence.
-    # -------------------------------------------------------------
-
-    findings: list[MockFinding] = []
-
-    for item in raw_findings:
-        finding = _validate_finding(
-            item=item,
-            added_line_index=added_line_index,
-        )
-
-        if finding is not None:
-            findings.append(finding)
-
-    # -------------------------------------------------------------
-    # Deduplicate.
-    # -------------------------------------------------------------
-
-    findings = _deduplicate_findings(
-        findings
-    )
-
-    # -------------------------------------------------------------
-    # Apply deterministic semantic validation.
-    # -------------------------------------------------------------
-
-    findings = _filter_semantically_invalid_findings(
-        findings
-    )
-
-    # -------------------------------------------------------------
-    # Required deterministic ordering:
-    #
-    # path -> line -> ruleId
-    # -------------------------------------------------------------
-
-    findings.sort(
-        key=lambda finding: (
-            finding.path,
-            finding.line,
-            finding.rule_id,
-        )
-    )
-
-    return findings
+    unique = {}
+    for item in items:
+        finding = _validate_finding(item, index)
+        if finding:
+            unique[finding.id] = finding
+    return sorted(unique.values(), key=lambda f: (f.path, f.line, f.rule_id))

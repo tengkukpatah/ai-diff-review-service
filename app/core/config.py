@@ -1,24 +1,16 @@
-from dotenv import load_dotenv
 import os
 
+from dotenv import load_dotenv
 
 load_dotenv()
 
 
 class Settings:
-    API_TOKEN = os.getenv(
-        "API_TOKEN",
-        "super-secret-token",
-    )
+    API_TOKEN = os.getenv("API_TOKEN", "").strip()
 
     DATABASE_URL = os.getenv(
         "DATABASE_URL",
         "sqlite:///./review.db",
-    )
-
-    DEFAULT_PROVIDER = os.getenv(
-        "DEFAULT_PROVIDER",
-        "mock",
     )
 
     MAX_PAYLOAD_BYTES = int(
@@ -75,3 +67,14 @@ class Settings:
 
 
 settings = Settings()
+
+for name in (
+    "CHUNK_BYTES",
+    "MAX_CONCURRENT_JOBS",
+    "MAX_PAYLOAD_BYTES",
+    "RATE_LIMIT_PER_MINUTE",
+    "RATE_LIMIT_WINDOW_SECONDS",
+    "OLLAMA_TIMEOUT_SECONDS",
+):
+    if getattr(settings, name) < 1:
+        raise ValueError(f"{name} must be positive")

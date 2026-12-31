@@ -4,23 +4,20 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class ReviewOptions(BaseModel):
-    model_config = ConfigDict(
-        populate_by_name=True
-    )
+    model_config = ConfigDict(populate_by_name=True)
 
     provider: Literal["mock", "llm"] = "mock"
 
     max_findings: int = Field(
         default=100,
         ge=1,
+        le=2**63 - 1,
         alias="maxFindings",
     )
 
 
 class ReviewRequest(BaseModel):
-    model_config = ConfigDict(
-        populate_by_name=True
-    )
+    model_config = ConfigDict(populate_by_name=True)
 
     diff: str
 

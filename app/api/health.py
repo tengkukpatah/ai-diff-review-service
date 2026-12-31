@@ -4,10 +4,7 @@ from fastapi import APIRouter
 
 from app.core.config import settings
 
-
-router = APIRouter(
-    tags=["Health"]
-)
+router = APIRouter(tags=["Health"])
 
 
 START_TIME = time.monotonic()
@@ -35,8 +32,8 @@ async def spec():
         ],
         "limits": {
             "maxPayloadBytes": settings.MAX_PAYLOAD_BYTES,
-            "chunkBytes": 65536,
-            "maxConcurrentJobs": 4,
-            "rateLimitPerMinute": 30,
+            "chunkBytes": settings.CHUNK_BYTES,
+            "maxConcurrentJobs": settings.MAX_CONCURRENT_JOBS,
+            "rateLimitPerMinute": settings.RATE_LIMIT_PER_MINUTE,
         },
     }
