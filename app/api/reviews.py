@@ -42,17 +42,7 @@ router = APIRouter(
 # Rate limiting
 # -------------------------------------------------------------
 #
-# The task requires:
-#
-# - POST /v1/reviews only
-# - 30 submissions per minute
-# - requests beyond the limit return 429
-# - Retry-After header must be included
-#
-# This service is currently deployed as a single process on
-# the candidate's laptop, so an in-memory sliding-window limiter
-# is sufficient.
-#
+# This sliding window is local to one server process.
 
 RATE_LIMIT = 30
 RATE_LIMIT_WINDOW_SECONDS = 60

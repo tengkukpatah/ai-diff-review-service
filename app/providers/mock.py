@@ -310,7 +310,7 @@ def review(
         unique_findings.values()
     )
 
-    # Required contract ordering:
+    # Stable output order:
     # path -> line -> ruleId
     findings.sort(
         key=lambda finding: (

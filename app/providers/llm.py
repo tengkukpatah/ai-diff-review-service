@@ -131,7 +131,7 @@ def _validate_finding(
         return None
 
     # -------------------------------------------------------------
-    # Validate the enum fields required by the contract.
+    # Reject unsupported severity and category values.
     # -------------------------------------------------------------
 
     allowed_severities = {
