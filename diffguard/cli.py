@@ -10,6 +10,7 @@ import click
 from app.providers import llm, mock
 from app.utils.diff_parser import InvalidDiffError
 from diffguard import sources
+from diffguard.benchmark import benchmark
 from diffguard.reports import LEVELS, at_least, describe, emit
 
 CONFIG = ".diffguard.toml"
@@ -40,6 +41,9 @@ def settings(directory: Path) -> dict:
 @click.group()
 def main():
     """DiffGuard reviews source changes locally using rules or Ollama."""
+
+
+main.add_command(benchmark)
 
 
 @main.command()

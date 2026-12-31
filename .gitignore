@@ -32,3 +32,6 @@ build/
 dist/
 
 coverage.xml
+
+# Local benchmark reports
+/benchmark*.json

@@ -23,3 +23,6 @@ diffguard = "diffguard.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["diffguard", "app", "app.providers", "app.utils"]
+
+[tool.setuptools.package-data]
+diffguard = ["benchmark_cases.json"]

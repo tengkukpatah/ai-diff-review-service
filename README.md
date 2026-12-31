@@ -6,7 +6,7 @@ Check a Git diff with built-in rules or a local language model. Use **DiffGuard*
 
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB) ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688) ![Ollama](https://img.shields.io/badge/Local_inference-Ollama-24292f)
 
-[CLI guide](docs/CLI.md) · [Docker](docs/DOCKER.md) · [CI checks](docs/CI.md) · [API reference](docs/API.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
+[CLI guide](docs/CLI.md) · [Docker](docs/DOCKER.md) · [CI checks](docs/CI.md) · [Benchmark](docs/BENCHMARK.md) · [API reference](docs/API.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
 ## Try the CLI
 
@@ -24,6 +24,16 @@ python -m venv .venv
 | Low | review-demo.js, line 3 | Console log left in |
 
 With the environment active, run `diffguard review --staged` before your next commit. The [CLI guide](docs/CLI.md) covers Linux, macOS, branch comparisons, severity filters and report exports.
+
+## Benchmark reviewers
+
+Run `diffguard benchmark` to score the built-in rules on 24 synthetic Python and JavaScript examples. The rules found 9 of 13 labelled issues and raised one false alarm. The [benchmark guide](docs/BENCHMARK.md) explains the provisional labels, individual misses and timing method.
+
+To compare an installed Ollama model with the rules, run the following command after the CLI setup above. Repeat `--model` with other installed tags to compare several models.
+
+```powershell
+.\.venv\Scripts\python.exe -m diffguard benchmark --model llama3.2:3b --output benchmark.json
+```
 
 ## Example review
 
