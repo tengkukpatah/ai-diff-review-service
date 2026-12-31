@@ -1,6 +1,6 @@
+import asyncio
 import json
-import time
-from collections import deque
+from typing import Annotated
 
 from fastapi import (
     APIRouter,
@@ -12,6 +12,7 @@ from fastapi import (
 )
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.auth.bearer import require_bearer_token
 from app.database.db import SessionLocal, get_db
@@ -28,8 +29,7 @@ from app.services.review_service import (
     IdempotencyConflictError,
     ReviewService,
 )
-from app.services.review_worker import process_review
-
+from app.services.review_worker import schedule_review
 
 router = APIRouter(
     prefix="/v1",
@@ -38,80 +38,23 @@ router = APIRouter(
 )
 
 
-# -------------------------------------------------------------
-# Rate limiting
-# -------------------------------------------------------------
-#
-# This sliding window is local to one server process.
-
-RATE_LIMIT = 30
-RATE_LIMIT_WINDOW_SECONDS = 60
-
-_submission_times: deque[float] = deque()
-
-
-def check_rate_limit() -> None:
-    """
-    Enforce a sliding-window rate limit for review submissions.
-
-    The limiter is intentionally applied only to POST /reviews.
-    GET endpoints are never rate limited.
-    """
-
-    now = time.monotonic()
-    cutoff = now - RATE_LIMIT_WINDOW_SECONDS
-
-    # Remove timestamps outside the current 60-second window.
-    while (
-        _submission_times
-        and _submission_times[0] <= cutoff
-    ):
-        _submission_times.popleft()
-
-    if len(_submission_times) >= RATE_LIMIT:
-        retry_after = max(
-            1,
-            int(
-                _submission_times[0]
-                + RATE_LIMIT_WINDOW_SECONDS
-                - now
-            ),
-        )
-
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Review submission rate limit exceeded.",
-            headers={
-                "Retry-After": str(retry_after),
-            },
-        )
-
-    _submission_times.append(now)
-
-
-# -------------------------------------------------------------
-# Create review
-# -------------------------------------------------------------
-
 @router.post(
     "/reviews",
     status_code=status.HTTP_202_ACCEPTED,
     response_model=ReviewResponse,
 )
-async def create_review(
+def create_review(
     request: ReviewRequest,
     background_tasks: BackgroundTasks,
-    db: Session = Depends(get_db),
+    db: Annotated[Session, Depends(get_db, scope="function")],
     idempotency_key: str | None = Header(
         default=None,
         alias="Idempotency-Key",
     ),
 ):
-    # Rate limiting applies only to POST /v1/reviews.
-    check_rate_limit()
 
     try:
-        job = ReviewService.create_review(
+        job, schedule = ReviewService.create_review(
             db=db,
             request=request,
             idempotency_key=idempotency_key,
@@ -123,16 +66,8 @@ async def create_review(
             detail=str(exc),
         )
 
-    # New jobs require processing.
-    #
-    # Cached jobs are already completed.
-    # Idempotent requests return the existing job and must
-    # not queue another worker.
-    if job.status == "queued":
-        background_tasks.add_task(
-            process_review,
-            job.id,
-        )
+    if schedule:
+        background_tasks.add_task(schedule_review, job.id)
 
     return ReviewResponse(
         jobId=job.id,
@@ -144,13 +79,14 @@ async def create_review(
 # Get review result
 # -------------------------------------------------------------
 
+
 @router.get(
     "/reviews/{job_id}",
     response_model=ReviewResultResponse,
 )
 def get_review(
     job_id: str,
-    db: Session = Depends(get_db),
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ):
     job = db.get(Job, job_id)
 
@@ -170,12 +106,9 @@ def get_review(
             Finding.line,
             Finding.rule_id,
         )
+        .limit(job.max_findings)
         .all()
     )
-
-    # maxFindings limits the returned findings,
-    # not the stored/full scan.
-    findings = findings[:job.max_findings]
 
     return ReviewResultResponse(
         jobId=job.id,
@@ -189,106 +122,60 @@ def get_review(
     )
 
 
-# -------------------------------------------------------------
-# SSE stream
-# -------------------------------------------------------------
-
-@router.get(
-    "/reviews/{job_id}/stream",
-)
-def stream_review(
-    job_id: str,
-):
-    db = SessionLocal()
-
-    job = db.get(Job, job_id)
-
-    if job is None:
-        db.close()
-
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Review job not found",
+def read_events(job_id: str, cursor: int):
+    """Read a bounded page without holding a connection while the client waits."""
+    with SessionLocal() as db:
+        # Read status before events so we never miss a concurrent terminal commit.
+        state = db.query(Job.status).filter_by(id=job_id).scalar()
+        events = (
+            db.query(Event)
+            .filter(Event.job_id == job_id, Event.id > cursor)
+            .order_by(Event.id)
+            .limit(100)
+            .all()
         )
+        return state, events
 
-    def event_generator():
-        try:
-            events = (
-                db.query(Event)
-                .filter(
-                    Event.job_id == job_id,
-                )
-                .order_by(Event.id)
-                .all()
-            )
 
-            for event in events:
-                payload = json.loads(
-                    event.payload
-                )
+def format_event(event: Event) -> str:
+    name = "status"
+    match event.event_type:
+        case "review.created":
+            data = {"status": "queued"}
+        case "review.started":
+            data = {"status": "running"}
+        case "review.failed":
+            data = {"status": "failed", "error": "Review failed."}
+        case "finding":
+            name, data = "finding", json.loads(event.payload)
+        case "review.completed":
+            name, data = "done", json.loads(event.payload)
+        case _:
+            raise ValueError("Unknown event type")
+    return f"id: {event.id}\nevent: {name}\ndata: {json.dumps(data)}\n\n"
 
-                # -------------------------------------------------
-                # queued
-                # -------------------------------------------------
 
-                if event.event_type == "review.created":
-                    yield (
-                        "event: status\n"
-                        'data: {"status":"queued"}\n\n'
-                    )
+async def stream_events(job_id: str, cursor: int):
+    while True:
+        state, events = await run_in_threadpool(read_events, job_id, cursor)
+        for event in events:
+            cursor = event.id
+            yield format_event(event)
+            if event.event_type in {"review.completed", "review.failed"}:
+                return
+        if not events:
+            if state not in {"queued", "running"}:
+                return
+            await asyncio.sleep(0.2)
 
-                # -------------------------------------------------
-                # running
-                # -------------------------------------------------
 
-                elif event.event_type == "review.started":
-                    yield (
-                        "event: status\n"
-                        'data: {"status":"running"}\n\n'
-                    )
-
-                # -------------------------------------------------
-                # finding
-                # -------------------------------------------------
-
-                elif event.event_type == "finding":
-                    yield (
-                        "event: finding\n"
-                        f"data: {json.dumps(payload)}\n\n"
-                    )
-
-                # -------------------------------------------------
-                # completed
-                # -------------------------------------------------
-
-                elif event.event_type == "review.completed":
-                    yield (
-                        "event: done\n"
-                        f"data: {json.dumps(payload)}\n\n"
-                    )
-
-                # -------------------------------------------------
-                # failed
-                # -------------------------------------------------
-
-                elif event.event_type == "review.failed":
-                    yield (
-                        "event: status\n"
-                        f"data: {json.dumps({
-                            'status': 'failed',
-                            'error': payload.get('error'),
-                        })}\n\n"
-                    )
-
-        finally:
-            db.close()
-
+@router.get("/reviews/{job_id}/stream")
+def stream_review(job_id: str, last_event_id: int = Header(0, ge=0, le=2**63 - 1)):
+    with SessionLocal() as db:
+        if not db.query(Job.id).filter_by(id=job_id).first():
+            raise HTTPException(status_code=404, detail="Review job not found")
     return StreamingResponse(
-        event_generator(),
+        stream_events(job_id, last_event_id),
         media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-        },
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

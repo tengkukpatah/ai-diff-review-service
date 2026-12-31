@@ -4,12 +4,7 @@ Follow the [local setup](README.md#run-locally) with Python 3.12. Create a branc
 
 ## Verify a change
 
-Follow the [test instructions](README.md#tests) in a separate terminal. On Linux or macOS, use a disposable database.
-
-```sh
-work=$(mktemp -d)
-API_TOKEN=super-secret-token DATABASE_URL="sqlite:///$work/review.db" .venv/bin/python -m pytest -q
-```
+Run the [test suite](README.md#tests) in a separate terminal. The suite overrides the token and database settings and uses a temporary SQLite database.
 
 Mock Ollama HTTP responses in automated tests so contributors can run them offline. For changes to model behavior, also describe any manual checks, model tag and observed limitations.
 

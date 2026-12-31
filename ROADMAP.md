@@ -4,7 +4,6 @@ These are proposed milestones. Each has a check for completion.
 
 | Milestone | Completion check |
 | --- | --- |
-| Review reliability | Regression tests cover false positives, model changes, chunk execution, streaming and worker limits. |
 | Git CLI | A developer can review staged changes in one command and export JSON. |
 | Containers and CI | A clean checkout runs with Docker and the test suite runs on pull requests. |
 | Evaluation data | A labelled set includes clean and problematic changes with independently checked labels. |
