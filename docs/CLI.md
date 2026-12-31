@@ -4,20 +4,33 @@ Use the CLI for a quick review in your terminal. It calls the same rule engine a
 
 ## Install from a checkout
 
-Use Python 3.12 and Git. Open a terminal at the root of this checkout. The commands below install the CLI in an isolated environment. The installation stays linked to this checkout, so edits to the source take effect on the next run.
+Use Python 3.11 or newer and Git. Open a terminal at the root of this checkout. The commands below install the CLI in an isolated environment. The installation stays linked to this checkout, so edits to the source take effect on the next run.
 
 **Windows PowerShell**
 
+Start in a project folder under your user profile. If you need a fresh checkout, use a regular PowerShell window and run these commands once.
+
 ```powershell
+Set-Location -LiteralPath $HOME
+git clone https://github.com/tengkukpatah/ai-diff-review-service.git diffguard-test
+Set-Location -LiteralPath .\diffguard-test
+```
+
+If you are testing an open pull request, switch to its branch first (for example, `git switch feature/cli`). Run the following from the repository root. Check that the first line prints Python 3.11 or newer. Stop if any step fails.
+
+```powershell
+python --version
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e .
 .\.venv\Scripts\diffguard.exe review --file examples/review-demo.js
 ```
 
+If the executable is missing, check the installation output above it for the first error. The installer creates `diffguard.exe` only after a successful install. If you move the checkout, create a fresh virtual environment in the new location.
+
 **Linux or macOS**
 
 ```sh
-python3.12 -m venv .venv
+python3 -m venv .venv
 .venv/bin/python -m pip install -e .
 .venv/bin/diffguard review --file examples/review-demo.js
 ```

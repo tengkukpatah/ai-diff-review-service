@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "ai-diff-review-service"
 version = "0.1.0.dev0"
 description = "Review Git changes locally with built-in rules or Ollama"
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 readme = "README.md"
 dependencies = [
     "click>=8.1,<9",
