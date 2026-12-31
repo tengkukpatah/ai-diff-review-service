@@ -1,16 +1,21 @@
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+
 from unidiff import PatchSet
 from unidiff.errors import UnidiffParseError
-from dataclasses import dataclass
+from unidiff.patch import PatchedFile
 
 
 class InvalidDiffError(ValueError):
     pass
+
 
 @dataclass
 class AddedLine:
     path: str
     line: int
     content: str
+
 
 def parse_diff(diff: str) -> PatchSet:
     if not diff.strip():
@@ -25,13 +30,12 @@ def parse_diff(diff: str) -> PatchSet:
         ) from exc
 
     if len(patch) == 0:
-        raise InvalidDiffError(
-            "The provided diff is not a valid unified diff."
-        )
+        raise InvalidDiffError("The provided diff is not a valid unified diff.")
 
     return patch
 
-def get_added_lines(patch: PatchSet) -> list[AddedLine]:
+
+def get_added_lines(patch: Iterable[PatchedFile]) -> list[AddedLine]:
     added_lines = []
 
     for file in patch:
@@ -42,8 +46,24 @@ def get_added_lines(patch: PatchSet) -> list[AddedLine]:
                         AddedLine(
                             path=file.path,
                             line=line.target_line_no,
-                            content=line.value.rstrip("\n"),
+                            content=line.value.rstrip("\r\n"),
                         )
                     )
 
     return added_lines
+
+
+def file_chunks(patch: PatchSet, limit: int) -> Iterator[list[PatchedFile]]:
+    """Group complete files by UTF-8 size. A large file gets its own chunk."""
+    group = []
+    size = 0
+    for file in patch:
+        nbytes = len(str(file).encode("utf-8"))
+        if group and size + nbytes > limit:
+            yield group
+            group = []
+            size = 0
+        group.append(file)
+        size += nbytes
+    if group:
+        yield group

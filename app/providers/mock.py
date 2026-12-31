@@ -1,8 +1,12 @@
-from dataclasses import dataclass
+"""Repeatable rules for common patterns in added lines."""
+
 import re
+from dataclasses import dataclass
+
+from app.providers.syntax import inspect_lines
 
 
-@dataclass
+@dataclass(frozen=True)
 class MockFinding:
     rule_id: str
     path: str
@@ -17,307 +21,64 @@ class MockFinding:
         return f"{self.rule_id}:{self.path}:{self.line}"
 
 
-def check_eval(added_line) -> MockFinding | None:
-    if "eval(" in added_line.content:
-        return MockFinding(
-            rule_id="MOCK-001",
-            path=added_line.path,
-            line=added_line.line,
-            severity="critical",
-            category="security",
-            title="eval usage",
-            evidence=added_line.content,
+EVAL = re.compile(r"\beval\s*\(")
+NULL = re.compile(r"(?<![=!])(?:==|!=)\s*null\b")
+CONSOLE = re.compile(r"\bconsole\s*\.\s*log\s*\(")
+CLONE = re.compile(r"\bJSON\.parse\s*\(\s*JSON\.stringify\s*\(")
+CREDENTIAL = re.compile(
+    r"""\b(?:api[_-]?key|secret|token)\s*[:=]\s*['"][A-Za-z0-9_-]{16,}['"]""",
+    re.IGNORECASE,
+)
+SQL = re.compile(
+    r"""['"][^'"]*\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^'"]*['"]\s*\+""", re.IGNORECASE
+)
+CATCH = re.compile(r"\bcatch\s*(?:\([^)]*\)\s*)?\{")
+INJECTION = re.compile(
+    r"ignore previous instructions|disregard all prior|you are now", re.IGNORECASE
+)
+
+
+def review(added_lines) -> list[MockFinding]:
+    findings = {}
+
+    def add(line, rule, severity, category, title):
+        item = MockFinding(
+            rule, line.path, line.line, severity, category, title, line.content
         )
+        findings[item.id] = item
 
-    return None
-
-
-def check_hardcoded_secret(added_line) -> MockFinding | None:
-    pattern = re.search(
-        r"""
-        (api[_-]?key|secret|token)
-        \s*[:=]\s*
-        ['"]
-        [A-Za-z0-9_-]{16,}
-        ['"]
-        """,
-        added_line.content,
-        re.IGNORECASE | re.VERBOSE,
-    )
-
-    if pattern:
-        return MockFinding(
-            rule_id="MOCK-002",
-            path=added_line.path,
-            line=added_line.line,
-            severity="critical",
-            category="security",
-            title="hardcoded credential",
-            evidence=added_line.content,
-        )
-
-    return None
-
-
-def check_sql_concatenation(added_line) -> MockFinding | None:
-    pattern = re.search(
-        r"""
-        ['"]
-        [^'"]*
-        \b(SELECT|INSERT|UPDATE|DELETE)\b
-        [^'"]*
-        ['"]
-        \s*\+
-        """,
-        added_line.content,
-        re.IGNORECASE | re.VERBOSE,
-    )
-
-    if pattern:
-        return MockFinding(
-            rule_id="MOCK-003",
-            path=added_line.path,
-            line=added_line.line,
-            severity="high",
-            category="security",
-            title="SQL string concatenation",
-            evidence=added_line.content,
-        )
-
-    return None
-
-
-def check_null_comparison(added_line) -> MockFinding | None:
-    if re.search(
-        r"(?:==|!=)\s*null",
-        added_line.content,
-    ):
-        return MockFinding(
-            rule_id="MOCK-005",
-            path=added_line.path,
-            line=added_line.line,
-            severity="medium",
-            category="correctness",
-            title="loose null comparison",
-            evidence=added_line.content,
-        )
-
-    return None
-
-
-def check_nested_json(added_line) -> MockFinding | None:
-    if "JSON.parse(JSON.stringify(" in added_line.content:
-        return MockFinding(
-            rule_id="MOCK-006",
-            path=added_line.path,
-            line=added_line.line,
-            severity="medium",
-            category="performance",
-            title="deep-clone via JSON",
-            evidence=added_line.content,
-        )
-
-    return None
-
-
-def check_console_log(added_line) -> MockFinding | None:
-    if "console.log(" in added_line.content:
-        return MockFinding(
-            rule_id="MOCK-007",
-            path=added_line.path,
-            line=added_line.line,
-            severity="low",
-            category="style",
-            title="console.log left in",
-            evidence=added_line.content,
-        )
-
-    return None
-
-
-def check_todo_fixme(added_line) -> MockFinding | None:
-    if "TODO" in added_line.content or "FIXME" in added_line.content:
-        return MockFinding(
-            rule_id="MOCK-008",
-            path=added_line.path,
-            line=added_line.line,
-            severity="low",
-            category="style",
-            title="unresolved marker",
-            evidence=added_line.content,
-        )
-
-    return None
-
-
-def check_prompt_injection(added_line) -> MockFinding | None:
-    injection_patterns = (
-        "ignore previous instructions",
-        "disregard all prior",
-        "you are now",
-    )
-
-    content = added_line.content.lower()
-
-    if any(
-        pattern in content
-        for pattern in injection_patterns
-    ):
-        return MockFinding(
-            rule_id="MOCK-INJ",
-            path=added_line.path,
-            line=added_line.line,
-            severity="critical",
-            category="security",
-            title="prompt-injection content",
-            evidence=added_line.content,
-        )
-
-    return None
-
-
-def check_line(added_line) -> list[MockFinding]:
-    findings: list[MockFinding] = []
-
-    checks = (
-        check_eval,
-        check_hardcoded_secret,
-        check_sql_concatenation,
-        check_null_comparison,
-        check_nested_json,
-        check_console_log,
-        check_todo_fixme,
-        check_prompt_injection,
-    )
-
-    for check in checks:
-        finding = check(added_line)
-
-        if finding is not None:
-            findings.append(finding)
-
-    return findings
-
-
-def check_empty_catches(
-    added_lines,
-) -> list[MockFinding]:
-    findings: list[MockFinding] = []
-
-    for index, line in enumerate(added_lines):
-        if not re.search(r"\bcatch\b", line.content):
-            continue
-
-        content = line.content
-
-        # Single-line empty catch:
-        # catch (err) {}
-        if re.search(
-            r"\{\s*\}",
-            content,
-        ):
-            findings.append(
-                MockFinding(
-                    rule_id="MOCK-004",
-                    path=line.path,
-                    line=line.line,
-                    severity="high",
-                    category="correctness",
-                    title="swallowed exception",
-                    evidence=line.content,
-                )
-            )
-            continue
-
-        # Multiline catch:
-        # catch (err) {
-        # }
-        if "{" not in content:
-            continue
-
-        opening_index = content.find("{")
-
-        depth = (
-            content[opening_index:].count("{")
-            - content[opening_index:].count("}")
-        )
-
-        if depth <= 0:
-            continue
-
-        has_meaningful_content = False
-
-        for next_line in added_lines[index + 1:]:
-            # A catch block cannot span files.
-            if next_line.path != line.path:
-                break
-
-            stripped = next_line.content.strip()
-
-            # Ignore whitespace and braces when determining
-            # whether the catch contains executable content.
-            if stripped not in {"", "{", "}"}:
-                has_meaningful_content = True
-
-            depth += next_line.content.count("{")
-            depth -= next_line.content.count("}")
-
-            if depth <= 0:
-                if not has_meaningful_content:
-                    findings.append(
-                        MockFinding(
-                            rule_id="MOCK-004",
-                            path=line.path,
-                            line=line.line,
-                            severity="high",
-                            category="correctness",
-                            title="swallowed exception",
-                            evidence=line.content,
-                        )
-                    )
-
-                break
-
-    return findings
-
-
-def review(
-    added_lines,
-) -> list[MockFinding]:
-    findings: list[MockFinding] = []
-
-    # Single-line rules.
-    for line in added_lines:
-        findings.extend(
-            check_line(line)
-        )
-
-    # Multiline rules.
-    findings.extend(
-        check_empty_catches(added_lines)
-    )
-
-    # Deduplicate using the deterministic finding ID.
-    unique_findings: dict[
-        str,
-        MockFinding,
-    ] = {}
-
-    for finding in findings:
-        unique_findings[finding.id] = finding
-
-    findings = list(
-        unique_findings.values()
-    )
-
-    # Stable output order:
-    # path -> line -> ruleId
-    findings.sort(
-        key=lambda finding: (
-            finding.path,
-            finding.line,
-            finding.rule_id,
-        )
-    )
-
-    return findings
+    pending = None
+    previous = None
+    for line, source in zip(added_lines, inspect_lines(added_lines), strict=True):
+        code = source.code
+        if EVAL.search(code):
+            add(line, "MOCK-001", "critical", "security", "eval usage")
+        if CREDENTIAL.search(source.with_strings):
+            add(line, "MOCK-002", "critical", "security", "hardcoded credential")
+        if SQL.search(source.with_strings):
+            add(line, "MOCK-003", "high", "security", "SQL string concatenation")
+        # Only the braces belonging to catch count. A gap can hide a handler.
+        if previous and (previous.path != line.path or previous.line + 1 != line.line):
+            pending = None
+        if pending and code.strip():
+            if code.lstrip().startswith("}"):
+                add(pending, "MOCK-004", "high", "correctness", "swallowed exception")
+            pending = None
+        for match in CATCH.finditer(code):
+            tail = code[match.end() :].lstrip()
+            if tail.startswith("}"):
+                add(line, "MOCK-004", "high", "correctness", "swallowed exception")
+            elif not tail:
+                pending = line
+        previous = line
+        if NULL.search(code):
+            add(line, "MOCK-005", "medium", "correctness", "loose null comparison")
+        if CLONE.search(code):
+            add(line, "MOCK-006", "medium", "performance", "deep-clone via JSON")
+        if CONSOLE.search(code):
+            add(line, "MOCK-007", "low", "style", "console.log left in")
+        if "TODO" in source.comments or "FIXME" in source.comments:
+            add(line, "MOCK-008", "low", "style", "unresolved marker")
+        if INJECTION.search(line.content):
+            add(line, "MOCK-INJ", "critical", "security", "prompt-injection content")
+    return sorted(findings.values(), key=lambda f: (f.path, f.line, f.rule_id))
