@@ -1,12 +1,29 @@
 # AI Diff Review Service
 
-Review the lines added by a Git diff with a local language model or a set of repeatable rules. Submit a patch to FastAPI, then fetch the findings as JSON or follow the job live and replay recorded events through Server-Sent Events.
+Check a Git diff with built-in rules or a local language model. Use **DiffGuard** for a quick terminal review, or submit patches to **FastAPI** for background processing, saved results and live events.
 
 **How do you know the model is commenting on code you actually changed?** The service builds an index of added lines before calling Ollama. It discards a finding if the file path, line number or quoted code does not match that index. A matching quote makes a finding easier to check. A developer still needs to decide whether the issue is real.
 
-![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB) ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688) ![Ollama](https://img.shields.io/badge/Local_inference-Ollama-24292f)
+![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB) ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688) ![Ollama](https://img.shields.io/badge/Local_inference-Ollama-24292f)
 
-[API reference](docs/API.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
+[CLI guide](docs/CLI.md) · [API reference](docs/API.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
+
+## Try the CLI
+
+Open PowerShell in the repository folder under your user profile. Use Python 3.11 or newer. The demo uses the built-in rules and works without an API token or Ollama.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e .
+.\.venv\Scripts\diffguard.exe review --file examples/review-demo.js
+```
+
+| Severity | Location | Finding |
+| --- | --- | --- |
+| Medium | review-demo.js, line 2 | Loose null comparison |
+| Low | review-demo.js, line 3 | Console log left in |
+
+With the environment active, run `diffguard review --staged` before your next commit. The [CLI guide](docs/CLI.md) covers Linux, macOS, branch comparisons, severity filters and report exports.
 
 ## Example review
 
@@ -37,11 +54,12 @@ If the model quotes the same code but points to line 1, the service drops that f
 
 ## Run locally
 
-Use Python 3.12 and Git. The default `mock` provider runs without Ollama. Set a private bearer token for the local API. The service rejects authenticated requests if API_TOKEN is unset. Choose one setup below. Keep the server on the loopback address and treat your generated token as private.
+For the HTTP API, use Python 3.11 or newer and Git. The default `mock` provider runs without Ollama. Set a private bearer token for the local API. The service rejects authenticated requests if API_TOKEN is unset. Choose one setup below. Keep the server on the loopback address and treat your generated token as private.
 
 **Windows PowerShell**
 
 ```powershell
+Set-Location -LiteralPath $HOME
 git clone https://github.com/tengkukpatah/ai-diff-review-service.git
 cd ai-diff-review-service
 python -m venv .venv
@@ -56,7 +74,7 @@ Write-Output $env:API_TOKEN
 ```sh
 git clone https://github.com/tengkukpatah/ai-diff-review-service.git
 cd ai-diff-review-service
-python3.12 -m venv .venv
+python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 export API_TOKEN="$(.venv/bin/python -c 'import secrets; print(secrets.token_hex(24))')"
 echo "$API_TOKEN"
@@ -114,7 +132,7 @@ The Ollama path checks field types and exact source references. It also rejects 
 
 ## Tests
 
-The test suite creates a temporary SQLite database and uses simulated model responses. Run `.venv/bin/python -m pytest -q` on Linux or macOS, or use PowerShell.
+Install `requirements.txt` for the full test suite. The test suite creates a temporary SQLite database and uses simulated model responses. Run `.venv/bin/python -m pytest -q` on Linux or macOS, or use PowerShell.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q

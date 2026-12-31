@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added DiffGuard for local reviews of staged changes, unstaged edits, branch comparisons and individual files.
+- Added optional project settings, severity thresholds, terminal progress and JSON or Markdown reports. The CLI uses built-in rules by default and can call local Ollama directly.
+
 - **Configuration change** — Set `API_TOKEN` before running the server. The old default token no longer works automatically.
 - Group files into real provider calls, limit concurrent jobs, and mark unfinished jobs as failed on restart.
 - Follow live events and resume using `Last-Event-ID`. Enforce the body limit on streamed uploads and use one per-IP rate limiter.

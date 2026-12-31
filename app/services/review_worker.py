@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 
 from sqlalchemy import update
 
@@ -37,7 +38,15 @@ def process_review(job_id: str) -> None:
             diff, provider = job.diff, job.provider
             record_event(db, job_id, "review.started")
             db.commit()
-            review = {"mock": mock.review, "llm": llm.review}[provider]
+            review = {
+                "mock": mock.review,
+                "llm": partial(
+                    llm.review,
+                    model=settings.OLLAMA_MODEL,
+                    base_url=settings.OLLAMA_BASE_URL,
+                    timeout=settings.OLLAMA_TIMEOUT_SECONDS,
+                ),
+            }[provider]
             seen = set()
             for files in file_chunks(parse_diff(diff), settings.CHUNK_BYTES):
                 # Release the DB connection before blocking on the model.

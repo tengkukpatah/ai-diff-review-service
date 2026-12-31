@@ -6,7 +6,6 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from app.core.config import settings
 from app.providers.mock import EVAL, MockFinding
 from app.providers.syntax import inspect_lines
 
@@ -104,7 +103,14 @@ def _validate_finding(item, index) -> MockFinding | None:
     )
 
 
-def review(added_lines) -> list[MockFinding]:
+def review(
+    added_lines,
+    *,
+    model: str = "llama3.2:3b",
+    base_url: str = "http://127.0.0.1:11434",
+    timeout: int = 60,
+) -> list[MockFinding]:
+    """The standalone CLI can call Ollama without loading server config or .env."""
     if not added_lines:
         return []
     index = {
@@ -116,7 +122,7 @@ def review(added_lines) -> list[MockFinding]:
         for line in added_lines
     ]
     payload = {
-        "model": settings.OLLAMA_MODEL,
+        "model": model,
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": json.dumps(lines, ensure_ascii=False)},
@@ -126,11 +132,11 @@ def review(added_lines) -> list[MockFinding]:
     }
     try:
         response = httpx.post(
-            f"{settings.OLLAMA_BASE_URL.rstrip('/')}/api/chat",
+            f"{base_url.rstrip('/')}/api/chat",
             json=payload,
-            timeout=settings.OLLAMA_TIMEOUT_SECONDS,
+            timeout=timeout,
             # Keep local model calls independent of environment proxy settings.
-            trust_env=urlsplit(settings.OLLAMA_BASE_URL).hostname
+            trust_env=urlsplit(base_url).hostname
             not in {"127.0.0.1", "localhost", "::1"},
         )
         response.raise_for_status()
