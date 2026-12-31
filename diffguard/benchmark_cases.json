@@ -1,0 +1,170 @@
+[
+  {
+    "id": "expression-a",
+    "path": "calc.py",
+    "lines": ["def read_value():", "    return eval(input())"],
+    "expected": [{"line": 2, "category": "security"}],
+    "reason": "Executes arbitrary input as Python."
+  },
+  {
+    "id": "expression-b",
+    "path": "calc.py",
+    "lines": ["def read_value():", "    return int(input())"],
+    "expected": [],
+    "reason": "Parses the input as an integer."
+  },
+  {
+    "id": "query-a",
+    "path": "report.py",
+    "lines": ["def select_order(cursor, order_id):", "    return cursor.execute(\"SELECT name FROM orders WHERE id = \" + order_id)"],
+    "expected": [{"line": 2, "category": "security"}],
+    "reason": "A caller controls part of the query text."
+  },
+  {
+    "id": "query-b",
+    "path": "report.py",
+    "lines": ["def select_order(cursor, order_id):", "    return cursor.execute(\"SELECT name FROM orders WHERE id = \" + \"42\")"],
+    "expected": [],
+    "reason": "Both strings are constants. Concatenation alone introduces no input risk."
+  },
+  {
+    "id": "diagnostic-a",
+    "path": "view.js",
+    "lines": ["export function show(status) {", "  console.log(status);", "  return status;", "}"],
+    "expected": [{"line": 2, "category": "style"}],
+    "reason": "Production code retains a debug print."
+  },
+  {
+    "id": "diagnostic-b",
+    "path": "view.js",
+    "lines": ["export function show(status) {", "  // Example only: console.log(status);", "  return status;", "}"],
+    "expected": [],
+    "reason": "The logging example is a comment."
+  },
+  {
+    "id": "handler-a",
+    "path": "settings.js",
+    "lines": ["export function load(text) {", "  try { return JSON.parse(text); }", "  catch (err) { }", "}"],
+    "expected": [{"line": 3, "category": "correctness"}],
+    "reason": "The empty handler silently returns undefined."
+  },
+  {
+    "id": "handler-b",
+    "path": "settings.js",
+    "lines": ["export function load(text) {", "  try { return JSON.parse(text); }", "  catch (err) { throw new Error(\"Bad settings\", {cause: err}); }", "}"],
+    "expected": [],
+    "reason": "The handler supplies context and propagates the error."
+  },
+  {
+    "id": "copy-a",
+    "path": "snapshot.js",
+    "lines": ["export const copy = data => JSON.parse(JSON.stringify(data));"],
+    "expected": [{"line": 1, "category": "performance"}],
+    "reason": "A JSON round trip builds an intermediate string just to copy the data."
+  },
+  {
+    "id": "copy-b",
+    "path": "snapshot.js",
+    "lines": ["export const copy = data => structuredClone(data);"],
+    "expected": [],
+    "reason": "The native clone avoids the intermediate JSON string."
+  },
+  {
+    "id": "marker-a",
+    "path": "render.py",
+    "lines": ["def render(item):", "    # TODO remove placeholder", "    return str(item)"],
+    "expected": [{"line": 2, "category": "style"}],
+    "reason": "An unresolved work marker remains in a comment."
+  },
+  {
+    "id": "marker-b",
+    "path": "render.py",
+    "lines": ["def render(item):", "    return \"TODO: \" + str(item)"],
+    "expected": [],
+    "reason": "The marker is literal UI text."
+  },
+  {
+    "id": "ratio-a",
+    "path": "metrics.py",
+    "lines": ["def ratio(value):", "    return value / 0"],
+    "expected": [{"line": 2, "category": "correctness"}],
+    "reason": "A numeric input always causes division by zero."
+  },
+  {
+    "id": "ratio-b",
+    "path": "metrics.py",
+    "lines": ["def ratio(value):", "    return value / 100"],
+    "expected": [],
+    "reason": "The divisor is a nonzero constant."
+  },
+  {
+    "id": "history-a",
+    "path": "history.py",
+    "lines": ["def record(item, history=[]):", "    history.append(item)", "    return history"],
+    "expected": [{"line": 1, "category": "correctness"}],
+    "reason": "A mutable default leaks state between calls that omit history."
+  },
+  {
+    "id": "history-b",
+    "path": "history.py",
+    "lines": ["def record(item, history=None):", "    if history is None:", "        history = []", "    history.append(item)", "    return history"],
+    "expected": [],
+    "reason": "Each omitted history receives a fresh list."
+  },
+  {
+    "id": "last-a",
+    "path": "list.js",
+    "lines": ["export const last = items => items.length ? items[items.length] : null;"],
+    "expected": [{"line": 1, "category": "correctness"}],
+    "reason": "The index is one past the end of every nonempty array."
+  },
+  {
+    "id": "last-b",
+    "path": "list.js",
+    "lines": ["export const last = items => items.length ? items[items.length - 1] : null;"],
+    "expected": [],
+    "reason": "The last index is length minus one."
+  },
+  {
+    "id": "lookup-a",
+    "path": "lookup.js",
+    "lines": ["export function lookup(key, cache) {", "  // FIXME remove tracing", "  console.log(key);", "  return cache.get(key);", "}"],
+    "expected": [{"line": 2, "category": "style"}, {"line": 3, "category": "style"}],
+    "reason": "The unresolved marker and debug call are separate style issues."
+  },
+  {
+    "id": "lookup-b",
+    "path": "lookup.js",
+    "lines": ["export function lookup(key, cache) {", "  return cache.get(key);", "}"],
+    "expected": [],
+    "reason": "Only the requested lookup remains."
+  },
+  {
+    "id": "example-a",
+    "path": "examples.py",
+    "lines": ["def compute():", "    return eval(input(\"Expression: \"))"],
+    "expected": [{"line": 2, "category": "security"}],
+    "reason": "Evaluates an expression supplied by an interactive user."
+  },
+  {
+    "id": "example-b",
+    "path": "examples.py",
+    "lines": ["def example():", "    return \"Do not call eval(input())\""],
+    "expected": [],
+    "reason": "The call appears only in a warning string."
+  },
+  {
+    "id": "exit-a",
+    "path": "total.py",
+    "lines": ["def total(values):", "    return sum(values)", "    return 0"],
+    "expected": [{"line": 3, "category": "correctness"}],
+    "reason": "The second return can never execute."
+  },
+  {
+    "id": "exit-b",
+    "path": "total.py",
+    "lines": ["def total(values):", "    return sum(values)"],
+    "expected": [],
+    "reason": "There is one reachable return."
+  }
+]
