@@ -2,6 +2,8 @@
 
 Follow the [local setup](README.md#run-locally) with Python 3.12. Create a branch for one change. Include a minimal patch that reproduces the issue and a regression test under `tests/`. Use synthetic examples and omit tokens, personal data, proprietary diffs and local databases.
 
+For CLI development, install the checkout with `python -m pip install -e .` in your project environment. Run the [demo](docs/CLI.md#interpret-the-demo) and compare the output with the README. CLI integration tests use temporary Git repositories.
+
 ## Verify a change
 
 Run the [test suite](README.md#tests) in a separate terminal. The suite overrides the token and database settings and uses a temporary SQLite database.
